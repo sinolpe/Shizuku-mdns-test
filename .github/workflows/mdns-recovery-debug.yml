@@ -1,10 +1,10 @@
-name: Shizuku mDNS recovery v0.2 - functional emulator tests
+name: Shizuku mDNS recovery v0.2 - 15s timeout and WorkManager E2E tests
 
 # Compile a test APK only; never deploy, tag, or release.
 on:
   push:
     branches:
-      - test/mdns-recovery-functional-v0.2
+      - test/mdns-timeout-e2e-v0.2
   workflow_dispatch:
 
 permissions:
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   debug-build:
-    if: github.ref == 'refs/heads/test/mdns-recovery-functional-v0.2'
+    if: github.ref == 'refs/heads/test/mdns-timeout-e2e-v0.2'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -76,7 +76,7 @@ jobs:
   emulator-smoke-android16:
     name: Android 16 emulator smoke test (no physical device)
     needs: debug-build
-    if: github.ref == 'refs/heads/test/mdns-recovery-functional-v0.2'
+    if: github.ref == 'refs/heads/test/mdns-timeout-e2e-v0.2'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -141,9 +141,9 @@ jobs:
             tee emulator-smoke/instrumentation-package.txt
           adb shell am instrument -w -r "$pkg.test/androidx.test.runner.AndroidJUnitRunner" |
             tee emulator-smoke/instrumentation-results.txt
-          grep -Fq 'OK (5 tests)' emulator-smoke/instrumentation-results.txt
+          grep -Fq 'OK (8 tests)' emulator-smoke/instrumentation-results.txt
           grep -Fq 'INSTRUMENTATION_CODE: -1' emulator-smoke/instrumentation-results.txt
-          echo 'PASS: 5 tests of actual v0.2 recovery method.'
+          echo 'PASS: 5 direct and 3 full-timeout integration tests of v0.2.'
           SMOKE_SCRIPT
           bash -n shizuku-emulator-smoke.sh
 

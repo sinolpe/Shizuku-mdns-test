@@ -1,0 +1,64 @@
+name: Shizuku mDNS recovery - isolated debug build
+
+# Compile a test APK only; never deploy, tag, or release.
+on:
+  push:
+    branches:
+      - fix/mdns-recovery-v0.2
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  debug-build:
+    if: github.ref == 'refs/heads/fix/mdns-recovery-v0.2'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout selected branch and submodules
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Confirm recovery source markers
+        shell: bash
+        run: |
+          set -euo pipefail
+          src='manager/src/main/java/moe/shizuku/manager/worker/AdbStartWorker.kt'
+          grep -Fq 'private fun recoverWirelessAdbAfterMdnsTimeout()' "$src"
+          grep -Fq 'MAX_RESETS_PER_BOOT = 2' "$src"
+          echo 'Recovery v0.2 markers verified.'
+
+      - name: Install JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Configure Gradle
+        uses: gradle/actions/setup-gradle@v5
+
+      - name: Accept Android SDK licenses
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null || test "$?" -eq 141
+
+      - name: Compile debug APK (no release signing)
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon :manager:assembleDebug
+
+      - name: Upload untested APK for offline inspection
+        uses: actions/upload-artifact@v6
+        with:
+          name: shizuku-mdns-recovery-v02-debug-UNTESTED
+          path: manager/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7

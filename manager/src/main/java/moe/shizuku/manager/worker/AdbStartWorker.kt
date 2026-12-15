@@ -70,6 +70,8 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 val ignoreMdnsResultForTest = BuildConfig.DEBUG &&
                     applicationContext.getSharedPreferences("mdns_timeout_e2e_fault", Context.MODE_PRIVATE)
                         .getBoolean("ignore_mdns_results", false)
+                Log.i("ShizukuE2EFault", "callbackFlow entered; suppressResults=$ignoreMdnsResultForTest; wifi=" +
+                    Settings.Global.getInt(cr, "adb_wifi_enabled", 0))
                 val adbMdns = AdbMdns(applicationContext, AdbMdns.TLS_CONNECT) { p ->
                     if (p.second > 0 && !ignoreMdnsResultForTest) trySend(p.second)
                 }
@@ -79,15 +81,20 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 var unlockReceiver: BroadcastReceiver? = null
 
                 fun startDiscoveryWithTimeout() {
+                    Log.i("ShizukuE2EFault", "mDNS discovery start; wifi=" +
+                        Settings.Global.getInt(cr, "adb_wifi_enabled", 0))
                     adbMdns.start()
                     timeoutJob?.cancel()
                     timeoutJob = launch {
                         delay(15_000)
+                        Log.i("ShizukuE2EFault", "15-second timer fired; wifi=" +
+                            Settings.Global.getInt(cr, "adb_wifi_enabled", 0))
                         close(TimeoutException("Timed out during mDNS port discovery"))
                     }
                 }
 
                 fun handleAuth() {
+                    Log.i("ShizukuE2EFault", "handleAuth() called: stopping discovery and timeout")
                     val km = applicationContext.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
                     if (km.isKeyguardLocked) {
                         val notification = ShizukuReceiverStarter.buildNotification(
@@ -118,6 +125,9 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
                 val observer = object : ContentObserver(null) {
                     override fun onChange(selfChange: Boolean) {
+                        Log.i("ShizukuE2EFault", "adb_wifi_enabled observer value=" +
+                            Settings.Global.getInt(cr, "adb_wifi_enabled", 0) +
+                            ", awaitingAuth=" + awaitingAuth)
                         when (Settings.Global.getInt(cr, "adb_wifi_enabled", 0)) {
                             0 -> if (awaitingAuth) {
                                 close(SecurityException("Network is not authorized for wireless debugging"))

@@ -89,6 +89,39 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      - name: Prepare one persistent bash script for emulator testing
+        shell: bash
+        run: |
+          cat > shizuku-emulator-smoke.sh <<'SMOKE_SCRIPT'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          mkdir -p emulator-smoke
+          apk="$(find emulator-apk -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          test -n "$apk" && test -s "$apk"
+          echo "APK: $apk"
+          adb shell getprop ro.build.version.sdk | tee emulator-smoke/api-level.txt
+          test "$(tr -d '\r' < emulator-smoke/api-level.txt)" = 36
+          adb install -r "$apk" | tee emulator-smoke/install.txt
+          pkg='moe.shizuku.privileged.api'
+          adb shell pm path "$pkg" | tee emulator-smoke/installed-package.txt
+          grep -Fq 'package:' emulator-smoke/installed-package.txt
+          adb logcat -c
+          adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 |
+            tee emulator-smoke/launch.txt
+          grep -Fq 'Events injected: 1' emulator-smoke/launch.txt
+          sleep 10
+          adb shell pidof "$pkg" | tee emulator-smoke/process.txt
+          test -s emulator-smoke/process.txt
+          adb logcat -d -b crash -v time > emulator-smoke/crashes.txt
+          if grep -Fq "$pkg" emulator-smoke/crashes.txt; then
+            echo 'FAIL: crash buffer refers to Shizuku'
+            cat emulator-smoke/crashes.txt
+            exit 1
+          fi
+          echo 'PASS: installed, launch event delivered, process alive; no matching crash entries.'
+          SMOKE_SCRIPT
+          bash -n shizuku-emulator-smoke.sh
+
       - name: Launch Android 16 emulator and check APK startup
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -98,32 +131,8 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: |
-            set -euo pipefail
-            mkdir -p emulator-smoke
-            apk="$(find emulator-apk -maxdepth 1 -type f -name '*.apk' -print -quit)"
-            test -n "$apk" && test -s "$apk"
-            echo "APK: $apk"
-            adb shell getprop ro.build.version.sdk | tee emulator-smoke/api-level.txt
-            test "$(tr -d '\r' < emulator-smoke/api-level.txt)" = 36
-            adb install -r "$apk" | tee emulator-smoke/install.txt
-            pkg='moe.shizuku.privileged.api'
-            adb shell pm path "$pkg" | tee emulator-smoke/installed-package.txt
-            grep -Fq 'package:' emulator-smoke/installed-package.txt
-            adb logcat -c
-            adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 |
-              tee emulator-smoke/launch.txt
-            grep -Fq 'Events injected: 1' emulator-smoke/launch.txt
-            sleep 10
-            adb shell pidof "$pkg" | tee emulator-smoke/process.txt
-            test -s emulator-smoke/process.txt
-            adb logcat -d -b crash -v time > emulator-smoke/crashes.txt
-            if grep -Fq "$pkg" emulator-smoke/crashes.txt; then
-              echo 'FAIL: crash buffer refers to Shizuku'
-              cat emulator-smoke/crashes.txt
-              exit 1
-            fi
-            echo 'PASS: installed, launch event delivered, process alive; no matching crash entries.'
+          # The action runs each line independently; invoke one bash script.
+          script: bash shizuku-emulator-smoke.sh
 
       - name: Preserve isolated emulator smoke logs
         if: always()

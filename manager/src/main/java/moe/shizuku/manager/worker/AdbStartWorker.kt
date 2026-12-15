@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.adb.AdbMdns
@@ -62,8 +63,15 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
             }
 
             val port = tcpPort.takeIf { !EnvironmentUtils.isWifiRequired() } ?: callbackFlow {
+                // E2E TEST BRANCH ONLY. In the debug APK, intentionally suppress
+                // positive mDNS results to exercise the REAL 15-second timeout,
+                // callbackFlow.close, worker catch/retry, and bounded recovery.
+                // Not present in the production fix branch.
+                val ignoreMdnsResultForTest = BuildConfig.DEBUG &&
+                    applicationContext.getSharedPreferences("mdns_timeout_e2e_fault", Context.MODE_PRIVATE)
+                        .getBoolean("ignore_mdns_results", false)
                 val adbMdns = AdbMdns(applicationContext, AdbMdns.TLS_CONNECT) { p ->
-                    if (p.second > 0) trySend(p.second)
+                    if (p.second > 0 && !ignoreMdnsResultForTest) trySend(p.second)
                 }
 
                 var awaitingAuth = false

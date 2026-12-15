@@ -17,6 +17,7 @@ android {
         applicationId = "moe.shizuku.privileged.api"
         versionCode = rootProject.ext.versionCode
         versionName = rootProject.ext.versionName
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         externalNativeBuild {
             cmake {
                 arguments = ["-DANDROID_STL=none"]
@@ -175,6 +176,10 @@ dependencies {
     implementation "androidx.lifecycle:lifecycle-livedata-ktx:2.9.0"
     implementation "androidx.preference:preference-ktx:1.2.1"
     implementation "androidx.work:work-runtime-ktx:2.10.4"
+    // Isolated emulator instrumentation only; excluded from production APK.
+    androidTestImplementation "androidx.test:runner:1.6.2"
+    androidTestImplementation "androidx.test.ext:junit:1.2.1"
+    androidTestImplementation "androidx.work:work-testing:2.10.4"
 
     implementation "com.android.tools.build:apksig:8.13.2"
     implementation "com.google.android.material:material:1.14.0-alpha08"

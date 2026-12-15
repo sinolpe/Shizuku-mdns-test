@@ -1,10 +1,10 @@
-name: Shizuku mDNS recovery - isolated debug build
+name: Shizuku mDNS recovery v0.2 - functional emulator tests
 
 # Compile a test APK only; never deploy, tag, or release.
 on:
   push:
     branches:
-      - fix/mdns-recovery-v0.2
+      - test/mdns-recovery-functional-v0.2
   workflow_dispatch:
 
 permissions:
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   debug-build:
-    if: github.ref == 'refs/heads/fix/mdns-recovery-v0.2'
+    if: github.ref == 'refs/heads/test/mdns-recovery-functional-v0.2'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -55,7 +55,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ./gradlew --no-daemon :manager:assembleDebug
+          ./gradlew --no-daemon :manager:assembleDebug :manager:assembleDebugAndroidTest
 
       - name: Upload untested APK for offline inspection
         uses: actions/upload-artifact@v6
@@ -65,10 +65,18 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Upload debug-only instrumentation APK
+        uses: actions/upload-artifact@v6
+        with:
+          name: shizuku-mdns-recovery-v02-androidtest
+          path: manager/build/outputs/apk/androidTest/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
   emulator-smoke-android16:
     name: Android 16 emulator smoke test (no physical device)
     needs: debug-build
-    if: github.ref == 'refs/heads/fix/mdns-recovery-v0.2'
+    if: github.ref == 'refs/heads/test/mdns-recovery-functional-v0.2'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -79,6 +87,12 @@ jobs:
         with:
           name: shizuku-mdns-recovery-v02-debug-UNTESTED
           path: emulator-apk
+
+      - name: Fetch instrumentation APK
+        uses: actions/download-artifact@v7
+        with:
+          name: shizuku-mdns-recovery-v02-androidtest
+          path: emulator-test-apk
 
       - name: Allow emulator access to runner KVM
         shell: bash
@@ -119,6 +133,16 @@ jobs:
             exit 1
           fi
           echo 'PASS: installed, launch event delivered, process alive; no matching crash entries.'
+          testapk="$(find emulator-test-apk -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          test -n "$testapk" && test -s "$testapk"
+          adb install -r "$testapk" | tee emulator-smoke/instrumentation-install.txt
+          adb shell pm grant "$pkg" android.permission.WRITE_SECURE_SETTINGS
+          adb shell pm list packages | grep -F "$pkg.test" |
+            tee emulator-smoke/instrumentation-package.txt
+          adb shell am instrument -w -r "$pkg.test/androidx.test.runner.AndroidJUnitRunner" |
+            tee emulator-smoke/instrumentation-results.txt
+          grep -Eq '^OK \\(5 tests\\)' emulator-smoke/instrumentation-results.txt
+          echo 'PASS: 5 tests of actual v0.2 recovery method.'
           SMOKE_SCRIPT
           bash -n shizuku-emulator-smoke.sh
 

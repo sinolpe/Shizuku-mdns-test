@@ -44,10 +44,12 @@ jobs:
       - name: Accept Android SDK licenses
         shell: bash
         run: |
-          set -euo pipefail
+          set -eu
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           test -x "$sdkmanager"
-          yes | "$sdkmanager" --licenses > /dev/null || test "$?" -eq 141
+          # Only sdkmanager's exit code matters; yes may get a harmless broken pipe.
+          set +o pipefail
+          yes 2>/dev/null | "$sdkmanager" --licenses > /dev/null
 
       - name: Compile debug APK (no release signing)
         shell: bash

@@ -64,3 +64,72 @@ jobs:
           path: manager/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 7
+
+  emulator-smoke-android16:
+    name: Android 16 emulator smoke test (no physical device)
+    needs: debug-build
+    if: github.ref == 'refs/heads/fix/mdns-recovery-v0.2'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Fetch debug APK from this workflow run
+        uses: actions/download-artifact@v7
+        with:
+          name: shizuku-mdns-recovery-v02-debug-UNTESTED
+          path: emulator-apk
+
+      - name: Allow emulator access to runner KVM
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Launch Android 16 emulator and check APK startup
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: |
+            set -euo pipefail
+            mkdir -p emulator-smoke
+            apk="$(find emulator-apk -maxdepth 1 -type f -name '*.apk' -print -quit)"
+            test -n "$apk" && test -s "$apk"
+            echo "APK: $apk"
+            adb shell getprop ro.build.version.sdk | tee emulator-smoke/api-level.txt
+            test "$(tr -d '\r' < emulator-smoke/api-level.txt)" = 36
+            adb install -r "$apk" | tee emulator-smoke/install.txt
+            pkg='moe.shizuku.privileged.api'
+            adb shell pm path "$pkg" | tee emulator-smoke/installed-package.txt
+            grep -Fq 'package:' emulator-smoke/installed-package.txt
+            adb logcat -c
+            adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 |
+              tee emulator-smoke/launch.txt
+            grep -Fq 'Events injected: 1' emulator-smoke/launch.txt
+            sleep 10
+            adb shell pidof "$pkg" | tee emulator-smoke/process.txt
+            test -s emulator-smoke/process.txt
+            adb logcat -d -b crash -v time > emulator-smoke/crashes.txt
+            if grep -Fq "$pkg" emulator-smoke/crashes.txt; then
+              echo 'FAIL: crash buffer refers to Shizuku'
+              cat emulator-smoke/crashes.txt
+              exit 1
+            fi
+            echo 'PASS: installed, launch event delivered, process alive; no matching crash entries.'
+
+      - name: Preserve isolated emulator smoke logs
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: shizuku-mdns-v02-android16-emulator-smoke-logs
+          path: emulator-smoke/
+          if-no-files-found: warn
+          retention-days: 7

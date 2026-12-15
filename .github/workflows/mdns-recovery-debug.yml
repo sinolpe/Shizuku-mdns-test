@@ -141,7 +141,8 @@ jobs:
             tee emulator-smoke/instrumentation-package.txt
           adb shell am instrument -w -r "$pkg.test/androidx.test.runner.AndroidJUnitRunner" |
             tee emulator-smoke/instrumentation-results.txt
-          grep -Eq '^OK \\(5 tests\\)' emulator-smoke/instrumentation-results.txt
+          grep -Fq 'OK (5 tests)' emulator-smoke/instrumentation-results.txt
+          grep -Fq 'INSTRUMENTATION_CODE: -1' emulator-smoke/instrumentation-results.txt
           echo 'PASS: 5 tests of actual v0.2 recovery method.'
           SMOKE_SCRIPT
           bash -n shizuku-emulator-smoke.sh

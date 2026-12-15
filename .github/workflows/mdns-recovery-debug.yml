@@ -140,13 +140,11 @@ jobs:
           adb shell pm grant "$pkg" android.permission.WRITE_SECURE_SETTINGS
           adb shell pm list packages | grep -F "$pkg.test" |
             tee emulator-smoke/instrumentation-package.txt
-          adb shell am instrument -w -r \
-            -e class 'moe.shizuku.manager.worker.MdnsTimeoutEndToEndTest#actualFifteenSecondTimeoutReturnsRetryAndDisablesAdb' \
-            "$pkg.test/androidx.test.runner.AndroidJUnitRunner" |
+          adb shell am instrument -w -r "$pkg.test/androidx.test.runner.AndroidJUnitRunner" |
             tee emulator-smoke/instrumentation-results.txt
-          grep -Fq 'OK (1 test)' emulator-smoke/instrumentation-results.txt
+          grep -Fq 'OK (8 tests)' emulator-smoke/instrumentation-results.txt
           grep -Fq 'INSTRUMENTATION_CODE: -1' emulator-smoke/instrumentation-results.txt
-          echo 'PASS: targeted 15-second timeout diagnostic test of v0.2.'
+          echo 'PASS: eight Android tests including three real-timeout integration cases.'
           SMOKE_SCRIPT
           bash -n shizuku-emulator-smoke.sh
 

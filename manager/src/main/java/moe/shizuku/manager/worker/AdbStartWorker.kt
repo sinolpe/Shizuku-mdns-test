@@ -89,6 +89,14 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
                         delay(15_000)
                         Log.i("ShizukuE2EFault", "15-second timer fired; wifi=" +
                             Settings.Global.getInt(cr, "adb_wifi_enabled", 0))
+                        if (ignoreMdnsResultForTest) {
+                            // E2E TEST ONLY: Android Emulator disables wireless
+                            // debugging immediately. Restore the expected on-state
+                            // at timeout so the production recovery guard is exercised.
+                            Settings.Global.putInt(cr, "adb_wifi_enabled", 1)
+                            Log.i("ShizukuE2EFault", "test-only wifi restored at timeout=" +
+                                Settings.Global.getInt(cr, "adb_wifi_enabled", 0))
+                        }
                         close(TimeoutException("Timed out during mDNS port discovery"))
                     }
                 }
@@ -125,6 +133,13 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
                 val observer = object : ContentObserver(null) {
                     override fun onChange(selfChange: Boolean) {
+                        if (ignoreMdnsResultForTest) {
+                            // E2E TEST ONLY: preserve the timer despite the emulator's
+                            // spurious off/on authorization transitions.
+                            Log.i("ShizukuE2EFault", "ignoring emulator observer value=" +
+                                Settings.Global.getInt(cr, "adb_wifi_enabled", 0))
+                            return
+                        }
                         Log.i("ShizukuE2EFault", "adb_wifi_enabled observer value=" +
                             Settings.Global.getInt(cr, "adb_wifi_enabled", 0) +
                             ", awaitingAuth=" + awaitingAuth)

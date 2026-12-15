@@ -1,5 +1,6 @@
 package moe.shizuku.manager.worker
 
+import android.Manifest.permission.WRITE_SECURE_SETTINGS
 import android.app.KeyguardManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -9,10 +10,12 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.lifecycle.asFlow
 import androidx.work.*
@@ -159,12 +162,57 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
             if (ShizukuStateMachine.update() == ShizukuStateMachine.State.RUNNING) {
                 return Result.success()
             } else {
+                // Only an mDNS timeout permits recovery. Other failures keep
+                // the original retry behavior and never toggle wireless ADB.
+                if (e is TimeoutException) {
+                    runCatching { recoverWirelessAdbAfterMdnsTimeout() }
+                        .onFailure { Log.w(RECOVERY_TAG, "Recovery skipped after error", it) }
+                }
                 updateNotification(
                     applicationContext,
                     WorkerState.AWAITING_RETRY
                 )
                 return Result.retry()
             }
+        }
+    }
+
+    /**
+     * Consume at most two wireless-ADB resets per Android boot, even when
+     * WorkManager's unique work is REPLACEd (which resets runAttemptCount).
+     *
+     * The budget is persisted synchronously BEFORE changing adb_wifi_enabled.
+     * Any failed read, write, or missing permission fails closed (no toggle).
+     */
+    private fun recoverWirelessAdbAfterMdnsTimeout(): Boolean {
+        val context = applicationContext
+        if (ShizukuSettings.getTcpMode() || EnvironmentUtils.getAdbTcpPort() > 0) return false
+        if (context.checkSelfPermission(WRITE_SECURE_SETTINGS) != PackageManager.PERMISSION_GRANTED) return false
+
+        val cr = context.contentResolver
+        val currentBoot = Settings.Global.getInt(cr, Settings.Global.BOOT_COUNT, -1)
+        if (currentBoot < 0) return false
+
+        synchronized(AdbStartWorker::class.java) {
+            // The server may have started concurrently with this WorkRequest.
+            if (ShizukuStateMachine.update() == ShizukuStateMachine.State.RUNNING) return false
+            if (Settings.Global.getInt(cr, "adb_wifi_enabled", 0) != 1) return false
+
+            val prefs = context.getSharedPreferences(RECOVERY_PREFS, Context.MODE_PRIVATE)
+            val recordedBoot = prefs.getInt("boot_count", -1)
+            val resets = if (recordedBoot == currentBoot) prefs.getInt("resets", 0) else 0
+            if (resets !in 0 until MAX_RESETS_PER_BOOT) return false
+
+            // Synchronous commit avoids losing the attempt after a process crash.
+            // Charging the attempt before the toggle intentionally fails closed.
+            if (!prefs.edit()
+                    .putInt("boot_count", currentBoot)
+                    .putInt("resets", resets + 1)
+                    .commit()) return false
+
+            val changed = Settings.Global.putInt(cr, "adb_wifi_enabled", 0)
+            Log.i(RECOVERY_TAG, "mDNS timeout: reset wireless ADB=$changed, attempt=${resets + 1}/$MAX_RESETS_PER_BOOT")
+            return changed
         }
     }
 
@@ -202,6 +250,10 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
     }
 
     companion object {
+        private const val RECOVERY_TAG = "ShizukuMdnsRecovery"
+        private const val RECOVERY_PREFS = "adb_mdns_recovery_v02"
+        private const val MAX_RESETS_PER_BOOT = 2
+
         fun enqueue(context: Context) {
             val cb = Constraints.Builder()
             if (EnvironmentUtils.isWifiRequired())
